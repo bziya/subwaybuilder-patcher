@@ -26,7 +26,7 @@ const optimizeIndex = (unOptimizedIndex) => {
 };
 
 // how much square footage we should probably expect per resident of this housing type
-// later on ill calculate the cross section of the building's square footage, 
+// later on ill calculate the cross section of the building's square footage,
 // then multiply that but the total number of floors to get an approximate full square footage number
 // i can then divide by the below number to get a rough populaion stat
 const squareFeetPerPopulation = {
@@ -60,7 +60,7 @@ const squareFeetPerJob = {
   retail: 300,
   supermarket: 300,
   warehouse: 500,
-  // the following are all religious and im assuming ~100 square feet, not for job purposes, 
+  // the following are all religious and im assuming ~100 square feet, not for job purposes,
   // but for the fact that people go to religious institutions
   // might use a similar trick for sports stadiums
   religious: 100,
@@ -135,7 +135,10 @@ const processPlaceConnections = (place, rawBuildings, rawPlaces) => {
   rawBuildings.forEach((building) => {
     if (building.tags.building) { // should always be true, but why not
       const __coords = building.geometry.map((point) => [point.lon, point.lat]);
-      if (__coords.length < 3) return;
+      if (__coords.length < 4) {
+        console.warn(`Skipping building ${building.id}: polygon has fewer than 4 positions.`);
+        return;
+      }
       if (__coords[0][0] !== __coords[__coords.length - 1][0] || __coords[0][1] !== __coords[__coords.length - 1][1]) __coords.push(__coords[0]);
       const buildingGeometry = turf.polygon([__coords]);
       let buildingAreaMultiplier = Math.max(Number(building.tags['building:levels']), 1); // assuming a single story if no level data
@@ -268,30 +271,40 @@ const processBuildings = (place, rawBuildings) => {
     let maxBuildingLon = -999;
     let maxBuildingLat = -999;
 
+    // build point list, drop invalid coordinates
     const __points = building.geometry.map((coord) => {
-      // overall bbox
-      if (coord.lon < minLon) minLon = coord.lon;
-      if (coord.lat < minLat) minLat = coord.lat;
-      if (coord.lon > maxLon) maxLon = coord.lon;
-      if (coord.lat > maxLat) maxLat = coord.lat;
+        if (typeof coord?.lon !== 'number' || typeof coord?.lat !== 'number') return null;
 
-      // building bbox
-      if (coord.lon < minBuildingLon) minBuildingLon = coord.lon;
-      if (coord.lat < minBuildingLat) minBuildingLat = coord.lat;
-      if (coord.lon > maxBuildingLon) maxBuildingLon = coord.lon;
-      if (coord.lat > maxBuildingLat) maxBuildingLat = coord.lat;
+        // overall bbox
+        if (coord.lon < minLon) minLon = coord.lon;
+        if (coord.lat < minLat) minLat = coord.lat;
+        if (coord.lon > maxLon) maxLon = coord.lon;
+        if (coord.lat > maxLat) maxLat = coord.lat;
 
-      return [coord.lon, coord.lat];
-    });
-    if (__points.length < 3) return;
+        // building bbox
+        if (coord.lon < minBuildingLon) minBuildingLon = coord.lon;
+        if (coord.lat < minBuildingLat) minBuildingLat = coord.lat;
+        if (coord.lon > maxBuildingLon) maxBuildingLon = coord.lon;
+        if (coord.lat > maxBuildingLat) maxBuildingLat = coord.lat;
+
+        return [coord.lon, coord.lat];
+      })
+      .filter(Boolean);
+
+    // need at least 4 unique positions; turf requires 4 after closure (first == last)
+    if (__points.length < 4) {
+      console.warn(`Skipping building ${i}: polygon has fewer than 4 positions after closure.`);
+      return;
+    }
     if (__points[0][0] !== __points[__points.length - 1][0] || __points[0][1] !== __points[__points.length - 1][1]) __points.push(__points[0]);
+
     const buildingPolygon = turf.polygon([__points]);
     const buildingCenter = turf.centerOfMass(buildingPolygon);
 
     processedBuildings[i] = {
       bbox: {
         minLon: minBuildingLon,
-        maxLat: minBuildingLat,
+        minLat: minBuildingLat,
         maxLon: maxBuildingLon,
         maxLat: maxBuildingLat,
       },
